@@ -72,40 +72,12 @@
         #fileInput {
             display: none;
         }
-        /* אזור הגדרת מפתח API */
-        .api-section {
-            margin-top: 25px;
-            padding-top: 15px;
-            border-top: 1px dashed #ccc;
-            font-size: 12px;
-            color: #555;
-        }
-        .api-row {
-            display: flex;
-            gap: 5px;
-            margin-top: 5px;
-        }
-        .api-row input {
-            flex: 1;
-            padding: 6px;
-            border: 1px solid #aaa;
-            border-radius: 4px;
-            direction: ltr;
-        }
-        .api-row button {
-            background-color: #5a7dff;
-            color: white;
-            border: none;
-            border-radius: 4px;
-            padding: 6px 10px;
-            cursor: pointer;
-        }
     </style>
 </head>
 <body>
 
 <div class="container">
-    <div class="camera-btn" onclick="triggerCamera()">
+    <div class="camera-btn" onclick="document.getElementById('fileInput').click()">
         📷
     </div>
     <input type="file" id="fileInput" accept="image/*" capture="environment" onchange="handleImage(event)">
@@ -121,45 +93,10 @@
         <div>פחמימות : <span id="carbsBox"></span></div>
         <div>חלבונים : <span id="proteinsBox"></span></div>
     </div>
-
-    <div class="api-section">
-        <label for="apiKeyInput">מפתח Gemini API (נשמר במכשיר בלבד):</label>
-        <div class="api-row">
-            <input type="password" id="apiKeyInput" placeholder="AIzaSy...">
-            <button onclick="saveApiKey()">שמור</button>
-        </div>
-    </div>
 </div>
 
 <script>
-    // טעינת מפתח שמור בעליית הדף
-    window.onload = () => {
-        const savedKey = localStorage.getItem('gemini_api_key');
-        if (savedKey) {
-            document.getElementById('apiKeyInput').value = savedKey;
-        }
-    };
-
-    function saveApiKey() {
-        const key = document.getElementById('apiKeyInput').value.trim();
-        if (!key) {
-            alert('אנא הזן מפתח API תקין');
-            return;
-        }
-        localStorage.setItem('gemini_api_key', key);
-        alert('המפתח נשמר בהצלחה בזיכרון הפלאפון!');
-    }
-
-    function triggerCamera() {
-        const key = localStorage.getItem('gemini_api_key');
-        if (!key) {
-            alert('יש להזין ולשמור מפתח Gemini API בחלק התחתון לפני הצילום.');
-            return;
-        }
-        document.getElementById('fileInput').click();
-    }
-
-    // כיווץ התמונה לפני השליחה כדי לחסוך זמן ונתונים בסלולר
+    // כיווץ התמונה בנייד לפני השליחה לפונקציה ב-Netlify
     function compressImage(file, maxWidth = 1024) {
         return new Promise((resolve, reject) => {
             const reader = new FileReader();
@@ -182,7 +119,6 @@
                     const ctx = canvas.getContext('2d');
                     ctx.drawImage(img, 0, 0, width, height);
 
-                    // החזרת Base64 נקי ללא הקידומת
                     const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
                     const base64Data = dataUrl.split(',')[1];
                     resolve(base64Data);
@@ -197,7 +133,6 @@
         const file = event.target.files[0];
         if (!file) return;
 
-        const apiKey = localStorage.getItem('gemini_api_key');
         const loadingEl = document.getElementById('loading');
         
         loadingEl.style.display = 'block';
@@ -209,63 +144,31 @@
         try {
             const base64Image = await compressImage(file);
 
-            const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent?key=${apiKey}`;
-
-            // הגדרת הבקשה וה-Structured Output בהתאם לשרטוט
-            const payload = {
-                contents: [{
-                    parts: [
-                        { text: "אתה תזונאי מומחה. נתח את מנת האוכל שבתמונה והחזר את הערכים התזונתיים המשוערים שלה בעברית." },
-                        {
-                            inlineData: {
-                                mimeType: "image/jpeg",
-                                data: base64Image
-                            }
-                        }
-                    ]
-                }],
-                generationConfig: {
-                    responseMimeType: "application/json",
-                    responseSchema: {
-                        type: "OBJECT",
-                        properties: {
-                            dish_name: { type: "STRING", description: "שם המנה" },
-                            calories: { type: "STRING", description: "כמות הקלוריות המשוערת, למשל '450 קלוריות'" },
-                            proteins: { type: "STRING", description: "כמות החלבונים, למשל '30 גרם'" },
-                            carbohydrates: { type: "STRING", description: "כמות הפחמימות, למשל '40 גרם'" }
-                        },
-                        required: ["dish_name", "calories", "proteins", "carbohydrates"]
-                    }
-                }
-            };
-
-            const response = await fetch(endpoint, {
+            // פנייה לפונקציה ב-Netlify במקום ישירות לגוגל
+            const response = await fetch('/.netlify/functions/api', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
+                body: JSON.stringify({ image: base64Image })
             });
 
+            const data = await response.json();
+
             if (!response.ok) {
-                const errData = await response.json();
-                throw new Error(errData.error?.message || 'שגיאה בתקשורת מול Gemini');
+                throw new Error(data.error || 'שגיאה בניתוח המנה');
             }
 
-            const result = await response.json();
-            const rawText = result.candidates[0].content.parts[0].text;
-            const nutritionData = JSON.parse(rawText);
-
             // עדכון הממשק
-            document.getElementById('dishNameBox').innerText = nutritionData.dish_name || 'לא זוהה';
-            document.getElementById('caloriesBox').innerText = nutritionData.calories || '-';
-            document.getElementById('proteinsBox').innerText = nutritionData.proteins || '-';
-            document.getElementById('carbsBox').innerText = nutritionData.carbohydrates || '-';
+            document.getElementById('dishNameBox').innerText = data.dish_name || 'לא זוהה';
+            document.getElementById('caloriesBox').innerText = data.calories || '-';
+            document.getElementById('proteinsBox').innerText = data.proteins || '-';
+            document.getElementById('carbsBox').innerText = data.carbohydrates || '-';
 
         } catch (error) {
             alert('שגיאה: ' + error.message);
             document.getElementById('dishNameBox').innerText = 'שגיאה בניתוח';
         } finally {
             loadingEl.style.display = 'none';
-            event.target.value = ''; // איפוס הקלט לצילום הבא
+            event.target.value = '';
         }
     }
 </script>
