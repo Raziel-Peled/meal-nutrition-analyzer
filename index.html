@@ -72,7 +72,7 @@
         #fileInput {
             display: none;
         }
-        /* עיצוב תיבת סיכום יומי */
+        /* תיבת סיכום להיום */
         .daily-summary {
             background-color: #dbe4ff;
             border: 1px solid #5a7dff;
@@ -96,22 +96,42 @@
             flex-wrap: wrap;
             gap: 6px;
         }
-        /* עיצוב אזור היסטוריית הארוחות */
-        .history-section {
+        /* לשוניות מעבר בין מעקב ימים לפירוט ארוחות */
+        .tabs {
+            display: flex;
+            gap: 8px;
             margin-top: 20px;
-            border-top: 1px solid #c5d1ff;
-            padding-top: 15px;
+            border-bottom: 1px solid #c5d1ff;
+            padding-bottom: 10px;
+        }
+        .tab-btn {
+            flex: 1;
+            padding: 8px 6px;
+            border: 1px solid #5a7dff;
+            border-radius: 6px;
+            background-color: #ffffff;
+            color: #2b4acb;
+            font-weight: bold;
+            font-size: 13px;
+            cursor: pointer;
+        }
+        .tab-btn.active {
+            background-color: #5a7dff;
+            color: #ffffff;
+        }
+        .history-section {
+            margin-top: 12px;
         }
         .history-header {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            margin-bottom: 12px;
+            margin-bottom: 10px;
         }
         .history-title {
             font-weight: bold;
             color: #333;
-            font-size: 16px;
+            font-size: 15px;
         }
         .clear-btn {
             background: none;
@@ -136,6 +156,32 @@
             padding: 10px 12px;
             position: relative;
             text-align: right;
+        }
+        .day-card {
+            background-color: #ffffff;
+            border: 1px solid #5a7dff;
+            border-right: 4px solid #5a7dff;
+            border-radius: 6px;
+            padding: 10px 12px;
+            text-align: right;
+        }
+        .day-card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 6px;
+        }
+        .day-card-date {
+            font-weight: bold;
+            color: #2b4acb;
+            font-size: 14px;
+        }
+        .day-card-count {
+            font-size: 11px;
+            color: #666;
+            background-color: #eef2ff;
+            padding: 2px 6px;
+            border-radius: 4px;
         }
         .history-date {
             font-size: 11px;
@@ -194,7 +240,7 @@
         <div>חלבונים : <span id="proteinsBox"></span></div>
     </div>
 
-    <!-- תיבת סיכום יומי (מתאפסת אוטומטית בכל יום חדש) -->
+    <!-- תיבת סיכום להיום -->
     <div class="daily-summary">
         <div class="daily-summary-title">📊 סיכום צריכה להיום (<span id="todayDateLabel"></span>):</div>
         <div class="daily-summary-values">
@@ -204,39 +250,61 @@
         </div>
     </div>
 
-    <!-- אזור היסטוריית ארוחות מלאה -->
-    <div class="history-section">
+    <!-- לשוניות בחירה -->
+    <div class="tabs">
+        <button class="tab-btn active" id="tabDaysBtn" onclick="switchTab('days')">📅 מעקב לפי ימים</button>
+        <button class="tab-btn" id="tabMealsBtn" onclick="switchTab('meals')">🍽️ פירוט ארוחות</button>
+    </div>
+
+    <!-- תצוגת מעקב ימים שמורים -->
+    <div class="history-section" id="daysSection">
         <div class="history-header">
-            <span class="history-title">היסטוריית ארוחות</span>
-            <button class="clear-btn" id="clearHistoryBtn" onclick="clearAllHistory()" style="display: none;">נקה הכל</button>
+            <span class="history-title">סיכומים יומיים שמורים</span>
+            <button class="clear-btn" id="clearHistoryBtnDays" onclick="clearAllHistory()" style="display: none;">נקה הכל</button>
+        </div>
+        <div class="history-list" id="dailySummariesList"></div>
+    </div>
+
+    <!-- תצוגת פירוט ארוחות -->
+    <div class="history-section" id="mealsSection" style="display: none;">
+        <div class="history-header">
+            <span class="history-title">כל הארוחות שתועדו</span>
+            <button class="clear-btn" id="clearHistoryBtnMeals" onclick="clearAllHistory()" style="display: none;">נקה הכל</button>
         </div>
         <div class="history-list" id="historyList"></div>
     </div>
 </div>
 
 <script>
-    const STORAGE_KEY = 'meal_history_log';
+    const MEALS_STORAGE_KEY = 'meal_history_log';
+    const DAILY_SUMMARIES_KEY = 'daily_summaries_log';
     let lastRenderedDate = '';
 
     window.onload = () => {
-        renderHistory();
+        renderAll();
     };
 
-    // רענון הסיכום היומי בכל פעם שחוזרים ללשונית בפלאפון (למקרה שהתחלף יום)
     document.addEventListener('visibilitychange', () => {
         if (!document.hidden && getTodayDateString() !== lastRenderedDate) {
             resetCurrentDishDisplay();
-            renderHistory();
+            renderAll();
         }
     });
 
-    // בדיקה ברקע כל דקה למקרה שהדף נשאר פתוח בחצות
     setInterval(() => {
         if (getTodayDateString() !== lastRenderedDate) {
             resetCurrentDishDisplay();
-            renderHistory();
+            renderAll();
         }
     }, 60000);
+
+    function switchTab(tab) {
+        const isDays = tab === 'days';
+        document.getElementById('daysSection').style.display = isDays ? 'block' : 'none';
+        document.getElementById('mealsSection').style.display = isDays ? 'none' : 'block';
+        document.getElementById('tabDaysBtn').classList.toggle('active', isDays);
+        document.getElementById('tabMealsBtn').classList.toggle('active', !isDays);
+    }
 
     function resetCurrentDishDisplay() {
         document.getElementById('dishNameBox').innerText = 'שם המנה';
@@ -262,32 +330,55 @@
         return match ? parseFloat(match[0]) : 0;
     }
 
-    // מחשב אך ורק את הארוחות שתועדו בתאריך של היום; כל שאר הימים נשארים בהיסטוריה
-    function updateDailySummary(history) {
+    // חישוב ושמירת סיכום יומי לכל תאריך בזיכרון (localStorage)
+    function syncDailySummaries(history) {
+        const groupedByDate = {};
+
+        history.forEach(item => {
+            const itemDate = item.dateOnly || (item.timestamp ? item.timestamp.split(' | ')[0] : '');
+            if (!itemDate) return;
+
+            if (!groupedByDate[itemDate]) {
+                groupedByDate[itemDate] = {
+                    date: itemDate,
+                    calories: 0,
+                    proteins: 0,
+                    carbohydrates: 0,
+                    mealsCount: 0
+                };
+            }
+
+            groupedByDate[itemDate].calories += extractNumber(item.calories);
+            groupedByDate[itemDate].proteins += extractNumber(item.proteins);
+            groupedByDate[itemDate].carbohydrates += extractNumber(item.carbohydrates);
+            groupedByDate[itemDate].mealsCount += 1;
+        });
+
+        // עיגול מספרים ושמירה קבועה בזיכרון
+        Object.keys(groupedByDate).forEach(date => {
+            groupedByDate[date].calories = Math.round(groupedByDate[date].calories);
+            groupedByDate[date].proteins = Math.round(groupedByDate[date].proteins);
+            groupedByDate[date].carbohydrates = Math.round(groupedByDate[date].carbohydrates);
+        });
+
+        localStorage.setItem(DAILY_SUMMARIES_KEY, JSON.stringify(groupedByDate));
+        return groupedByDate;
+    }
+
+    function updateTodayBox(dailySummaries) {
         const today = getTodayDateString();
         lastRenderedDate = today;
         document.getElementById('todayDateLabel').innerText = today;
 
-        let totalCalories = 0;
-        let totalProteins = 0;
-        let totalCarbs = 0;
+        const todayStats = dailySummaries[today] || { calories: 0, proteins: 0, carbohydrates: 0 };
 
-        history.forEach(item => {
-            const itemDate = item.dateOnly || (item.timestamp ? item.timestamp.split(' | ')[0] : '');
-            if (itemDate === today) {
-                totalCalories += extractNumber(item.calories);
-                totalProteins += extractNumber(item.proteins);
-                totalCarbs += extractNumber(item.carbohydrates);
-            }
-        });
-
-        document.getElementById('todayCalories').innerText = Math.round(totalCalories);
-        document.getElementById('todayProteins').innerText = Math.round(totalProteins);
-        document.getElementById('todayCarbs').innerText = Math.round(totalCarbs);
+        document.getElementById('todayCalories').innerText = todayStats.calories;
+        document.getElementById('todayProteins').innerText = todayStats.proteins;
+        document.getElementById('todayCarbs').innerText = todayStats.carbohydrates;
     }
 
     function saveMealToHistory(mealData) {
-        const history = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+        const history = JSON.parse(localStorage.getItem(MEALS_STORAGE_KEY) || '[]');
         
         const newEntry = {
             id: Date.now(),
@@ -300,39 +391,63 @@
         };
 
         history.unshift(newEntry);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
-        renderHistory();
+        localStorage.setItem(MEALS_STORAGE_KEY, JSON.stringify(history));
+        renderAll();
     }
 
     function deleteMeal(id) {
-        let history = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+        let history = JSON.parse(localStorage.getItem(MEALS_STORAGE_KEY) || '[]');
         history = history.filter(item => item.id !== id);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
-        renderHistory();
+        localStorage.setItem(MEALS_STORAGE_KEY, JSON.stringify(history));
+        renderAll();
     }
 
     function clearAllHistory() {
-        if (confirm('למחוק את כל היסטוריית הארוחות?')) {
-            localStorage.removeItem(STORAGE_KEY);
-            renderHistory();
+        if (confirm('למחוק את כל היסטוריית הארוחות והסיכומים היומיים?')) {
+            localStorage.removeItem(MEALS_STORAGE_KEY);
+            localStorage.removeItem(DAILY_SUMMARIES_KEY);
+            renderAll();
         }
     }
 
-    function renderHistory() {
-        const history = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
-        const listEl = document.getElementById('historyList');
-        const clearBtn = document.getElementById('clearHistoryBtn');
+    function renderAll() {
+        const history = JSON.parse(localStorage.getItem(MEALS_STORAGE_KEY) || '[]');
+        const dailySummaries = syncDailySummaries(history);
+        
+        updateTodayBox(dailySummaries);
 
-        updateDailySummary(history);
+        const mealsListEl = document.getElementById('historyList');
+        const daysListEl = document.getElementById('dailySummariesList');
+        const clearBtnDays = document.getElementById('clearHistoryBtnDays');
+        const clearBtnMeals = document.getElementById('clearHistoryBtnMeals');
 
         if (history.length === 0) {
-            listEl.innerHTML = '<div class="empty-history">עדיין לא תועדו ארוחות</div>';
-            clearBtn.style.display = 'none';
+            daysListEl.innerHTML = '<div class="empty-history">עדיין לא נשמרו סיכומים יומיים</div>';
+            mealsListEl.innerHTML = '<div class="empty-history">עדיין לא תועדו ארוחות</div>';
+            clearBtnDays.style.display = 'none';
+            clearBtnMeals.style.display = 'none';
             return;
         }
 
-        clearBtn.style.display = 'inline-block';
-        listEl.innerHTML = history.map(item => `
+        clearBtnDays.style.display = 'inline-block';
+        clearBtnMeals.style.display = 'inline-block';
+
+        // רינדור כרטיסיות מעקב לפי ימים (מהיום החדש לישן)
+        const daysArray = Object.values(dailySummaries);
+        daysListEl.innerHTML = daysArray.map(day => `
+            <div class="day-card">
+                <div class="day-card-header">
+                    <span class="day-card-date">📅 ${day.date} ${day.date === getTodayDateString() ? '(היום)' : ''}</span>
+                    <span class="day-card-count">${day.mealsCount} ארוחות</span>
+                </div>
+                <div class="history-macros">
+                    קלוריות: <b>${day.calories}</b> קק"ל | חלבונים: <b>${day.proteins}</b> ג' | פחמימות: <b>${day.carbohydrates}</b> ג'
+                </div>
+            </div>
+        `).join('');
+
+        // רינדור פירוט כל הארוחות
+        mealsListEl.innerHTML = history.map(item => `
             <div class="history-item">
                 <button class="delete-item-btn" onclick="deleteMeal(${item.id})" title="מחק">✕</button>
                 <div class="history-date">🕒 ${item.timestamp}</div>
