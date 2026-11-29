@@ -194,17 +194,17 @@
         <div>חלבונים : <span id="proteinsBox"></span></div>
     </div>
 
-    <!-- תיבת סיכום יומי -->
+    <!-- תיבת סיכום יומי (מתאפסת אוטומטית בכל יום חדש) -->
     <div class="daily-summary">
-        <div class="daily-summary-title">📊 סיכום צריכה להיום:</div>
+        <div class="daily-summary-title">📊 סיכום צריכה להיום (<span id="todayDateLabel"></span>):</div>
         <div class="daily-summary-values">
-            <span>קלוריות: <span id="todayCalories">0</span></span>
-            <span>חלבונים: <span id="todayProteins">0</span> גרם</span>
-            <span>פחמימות: <span id="todayCarbs">0</span> גרם</span>
+            <span>קלוריות: <span id="todayCalories">0</span> קק"ל</span>
+            <span>חלבונים: <span id="todayProteins">0</span> ג'</span>
+            <span>פחמימות: <span id="todayCarbs">0</span> ג'</span>
         </div>
     </div>
 
-    <!-- אזור היסטוריית ארוחות -->
+    <!-- אזור היסטוריית ארוחות מלאה -->
     <div class="history-section">
         <div class="history-header">
             <span class="history-title">היסטוריית ארוחות</span>
@@ -216,17 +216,39 @@
 
 <script>
     const STORAGE_KEY = 'meal_history_log';
+    let lastRenderedDate = '';
 
     window.onload = () => {
         renderHistory();
     };
 
-    // הפקת תאריך בלבד לצורך סינון יומי
+    // רענון הסיכום היומי בכל פעם שחוזרים ללשונית בפלאפון (למקרה שהתחלף יום)
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && getTodayDateString() !== lastRenderedDate) {
+            resetCurrentDishDisplay();
+            renderHistory();
+        }
+    });
+
+    // בדיקה ברקע כל דקה למקרה שהדף נשאר פתוח בחצות
+    setInterval(() => {
+        if (getTodayDateString() !== lastRenderedDate) {
+            resetCurrentDishDisplay();
+            renderHistory();
+        }
+    }, 60000);
+
+    function resetCurrentDishDisplay() {
+        document.getElementById('dishNameBox').innerText = 'שם המנה';
+        document.getElementById('caloriesBox').innerText = '';
+        document.getElementById('carbsBox').innerText = '';
+        document.getElementById('proteinsBox').innerText = '';
+    }
+
     function getTodayDateString() {
         return new Date().toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' });
     }
 
-    // הפקת תאריך ושעה מלאים להצגה
     function getFormattedDateTime() {
         const now = new Date();
         const date = getTodayDateString();
@@ -234,22 +256,23 @@
         return `${date} | ${time}`;
     }
 
-    // חילוץ ערך מספרי מתוך מחרוזת (למשל "450 קלוריות" -> 450)
     function extractNumber(text) {
         if (!text) return 0;
         const match = String(text).match(/(\d+(\.\d+)?)/);
         return match ? parseFloat(match[0]) : 0;
     }
 
-    // חישוב ועדכון הסיכום היומי של היום הנוכחי בלבד
+    // מחשב אך ורק את הארוחות שתועדו בתאריך של היום; כל שאר הימים נשארים בהיסטוריה
     function updateDailySummary(history) {
         const today = getTodayDateString();
+        lastRenderedDate = today;
+        document.getElementById('todayDateLabel').innerText = today;
+
         let totalCalories = 0;
         let totalProteins = 0;
         let totalCarbs = 0;
 
         history.forEach(item => {
-            // בדיקה שהארוחה שייכת לתאריך של היום
             const itemDate = item.dateOnly || (item.timestamp ? item.timestamp.split(' | ')[0] : '');
             if (itemDate === today) {
                 totalCalories += extractNumber(item.calories);
@@ -263,7 +286,6 @@
         document.getElementById('todayCarbs').innerText = Math.round(totalCarbs);
     }
 
-    // שמירת מנה חדשה ב-localStorage
     function saveMealToHistory(mealData) {
         const history = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
         
@@ -282,7 +304,6 @@
         renderHistory();
     }
 
-    // מחיקת מנה בודדת ועדכון הסיכום
     function deleteMeal(id) {
         let history = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
         history = history.filter(item => item.id !== id);
@@ -290,7 +311,6 @@
         renderHistory();
     }
 
-    // מחיקת כל ההיסטוריה
     function clearAllHistory() {
         if (confirm('למחוק את כל היסטוריית הארוחות?')) {
             localStorage.removeItem(STORAGE_KEY);
@@ -298,7 +318,6 @@
         }
     }
 
-    // הצגת רשימת ההיסטוריה ועדכון הסיכום היומי
     function renderHistory() {
         const history = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
         const listEl = document.getElementById('historyList');
@@ -325,7 +344,6 @@
         `).join('');
     }
 
-    // כיווץ התמונה בנייד לפני השליחה לפונקציה ב-Netlify
     function compressImage(file, maxWidth = 1024) {
         return new Promise((resolve, reject) => {
             const reader = new FileReader();
@@ -385,13 +403,11 @@
                 throw new Error(data.error || 'שגיאה בניתוח המנה');
             }
 
-            // עדכון הממשק הראשי
             document.getElementById('dishNameBox').innerText = data.dish_name || 'לא זוהה';
             document.getElementById('caloriesBox').innerText = data.calories || '-';
             document.getElementById('proteinsBox').innerText = data.proteins || '-';
             document.getElementById('carbsBox').innerText = data.carbohydrates || '-';
 
-            // שמירה אוטומטית בהיסטוריה ועדכון הסיכום היומי
             saveMealToHistory(data);
 
         } catch (error) {
