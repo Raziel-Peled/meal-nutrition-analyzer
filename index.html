@@ -292,7 +292,7 @@
         }
 
         .history-heading {
-            font-size: 15px;
+            font-size: 14px;
             font-weight: 700;
             color: var(--text-secondary);
         }
@@ -572,7 +572,7 @@
     <!-- תצוגת יומן ארוחות ויזואלי -->
     <section id="mealsSection">
         <div class="history-header">
-            <span class="history-heading">ארוחות שתועדו</span>
+            <span class="history-heading">ארוחות שתועדו (תמונות נמחקות בחצות)</span>
             <button class="clear-all-btn" id="clearHistoryBtnMeals" onclick="clearAllHistory()" style="display: none;">נקה הכל</button>
         </div>
         <div class="cards-list" id="historyList"></div>
@@ -620,12 +620,13 @@
         }
     });
 
+    // בדיקה כל חצי דקה אם התחלף היום בחצות
     setInterval(() => {
         if (getTodayDateString() !== lastRenderedDate) {
             resetCurrentDishDisplay();
             renderAll();
         }
-    }, 60000);
+    }, 30000);
 
     function switchTab(tab) {
         const isMeals = tab === 'meals';
@@ -682,6 +683,27 @@
         if (!text) return 0;
         const match = String(text).match(/(\d+(\.\d+)?)/);
         return match ? parseFloat(match[0]) : 0;
+    }
+
+    // מחיקת תמונות מכל יום שאינו היום הנוכחי (מתבצע אוטומטית בחצות)
+    function cleanupMidnightImages(history) {
+        const today = getTodayDateString();
+        let hasChanges = false;
+
+        const updatedHistory = history.map(item => {
+            const itemDate = item.dateOnly || (item.timestamp ? item.timestamp.split(' | ')[0] : '');
+            if (item.thumbnail && itemDate && itemDate !== today) {
+                hasChanges = true;
+                return { ...item, thumbnail: null };
+            }
+            return item;
+        });
+
+        if (hasChanges) {
+            localStorage.setItem(MEALS_STORAGE_KEY, JSON.stringify(updatedHistory));
+        }
+
+        return updatedHistory;
     }
 
     function syncDailySummaries(history) {
@@ -741,9 +763,11 @@
 
     function saveMealToHistory(mealData, thumbnailDataUrl) {
         const history = JSON.parse(localStorage.getItem(MEALS_STORAGE_KEY) || '[]');
+        const now = Date.now();
         
         const newEntry = {
-            id: Date.now(),
+            id: now,
+            createdAt: now,
             dateOnly: getTodayDateString(),
             timestamp: getFormattedDateTime(),
             dish_name: mealData.dish_name || 'מנה ללא שם',
@@ -758,7 +782,6 @@
         try {
             localStorage.setItem(MEALS_STORAGE_KEY, JSON.stringify(history));
         } catch (e) {
-            // במקרה של חריגת זיכרון ב-localStorage, שומרים ללא התמונה הממוזערת
             newEntry.thumbnail = null;
             localStorage.setItem(MEALS_STORAGE_KEY, JSON.stringify(history));
         }
@@ -783,7 +806,8 @@
     }
 
     function renderAll() {
-        const history = JSON.parse(localStorage.getItem(MEALS_STORAGE_KEY) || '[]');
+        const rawHistory = JSON.parse(localStorage.getItem(MEALS_STORAGE_KEY) || '[]');
+        const history = cleanupMidnightImages(rawHistory);
         const dailySummaries = syncDailySummaries(history);
         
         updateTodayBox(dailySummaries);
@@ -820,7 +844,7 @@
             </div>
         `).join('');
 
-        // רינדור יומן ארוחות ויזואלי עם תמונות ממוזערות
+        // רינדור יומן ארוחות (מציג תמונה רק לארוחות של היום; מאתמול ומטה מוצג אייקון 🍽️)
         mealsListEl.innerHTML = history.map(item => `
             <div class="meal-card">
                 ${item.thumbnail 
@@ -841,7 +865,6 @@
         `).join('');
     }
 
-    // עיבוד התמונה: מחזיר גרסה לשליחה ל-Gemini, גרסה לתצוגה הראשית, ותמונה ממוזערת לזיכרון
     function processImage(file) {
         return new Promise((resolve, reject) => {
             const reader = new FileReader();
@@ -902,7 +925,6 @@
         try {
             const { apiBase64, previewDataUrl, thumbnailDataUrl } = await processImage(file);
             
-            // הצגת התמונה שצולמה מיד על המסך בזמן ההמתנה לתשובה
             showDishPhotoPreview(previewDataUrl, 'מזהה מנה...');
 
             const response = await fetch('/.netlify/functions/api', {
