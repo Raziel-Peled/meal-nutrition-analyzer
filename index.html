@@ -565,24 +565,24 @@
 
     <!-- לשוניות בחירה -->
     <div class="segmented-tabs">
-        <button class="seg-btn active" id="tabMealsBtn" onclick="switchTab('meals')">🍽️ יומן ארוחות</button>
+        <button class="seg-btn active" id="tabMealsBtn" onclick="switchTab('meals')">🍽️ יומן היום</button>
         <button class="seg-btn" id="tabDaysBtn" onclick="switchTab('days')">📅 מעקב ימים</button>
     </div>
 
-    <!-- תצוגת יומן ארוחות ויזואלי -->
+    <!-- תצוגת יומן ארוחות להיום (מתאפס בחצות) -->
     <section id="mealsSection">
         <div class="history-header">
-            <span class="history-heading">ארוחות שתועדו (תמונות נמחקות בחצות)</span>
-            <button class="clear-all-btn" id="clearHistoryBtnMeals" onclick="clearAllHistory()" style="display: none;">נקה הכל</button>
+            <span class="history-heading">ארוחות היום (תמונות ותיאור נמחקים בחצות)</span>
+            <button class="clear-all-btn" id="clearTodayMealsBtn" onclick="clearTodayMeals()" style="display: none;">נקה היום</button>
         </div>
         <div class="cards-list" id="historyList"></div>
     </section>
 
-    <!-- תצוגת מעקב ימים -->
+    <!-- תצוגת מעקב ימים (נשמרת קבוע בזיכרון) -->
     <section id="daysSection" style="display: none;">
         <div class="history-header">
             <span class="history-heading">סיכומים יומיים שמורים</span>
-            <button class="clear-all-btn" id="clearHistoryBtnDays" onclick="clearAllHistory()" style="display: none;">נקה הכל</button>
+            <button class="clear-all-btn" id="clearAllDaysBtn" onclick="clearAllHistory()" style="display: none;">נקה הכל</button>
         </div>
         <div class="cards-list" id="dailySummariesList"></div>
     </section>
@@ -685,58 +685,77 @@
         return match ? parseFloat(match[0]) : 0;
     }
 
-    // מחיקת תמונות מכל יום שאינו היום הנוכחי (מתבצע אוטומטית בחצות)
-    function cleanupMidnightImages(history) {
+    // בחצות: משמר את סיכומי הימים הקודמים ב-daily_summaries_log ומוחק את פירוט הארוחות והתמונות מאתמול ומטה
+    function syncAndCleanupAtMidnight() {
         const today = getTodayDateString();
-        let hasChanges = false;
+        const rawHistory = JSON.parse(localStorage.getItem(MEALS_STORAGE_KEY) || '[]');
+        const savedSummaries = JSON.parse(localStorage.getItem(DAILY_SUMMARIES_KEY) || '{}');
 
-        const updatedHistory = history.map(item => {
+        const todayMeals = [];
+        const pastMealsGrouped = {};
+
+        rawHistory.forEach(item => {
             const itemDate = item.dateOnly || (item.timestamp ? item.timestamp.split(' | ')[0] : '');
-            if (item.thumbnail && itemDate && itemDate !== today) {
-                hasChanges = true;
-                return { ...item, thumbnail: null };
+            if (itemDate === today) {
+                todayMeals.push(item);
+            } else if (itemDate) {
+                // גיבוי נתוני ימים קודמים לפני מחיקת פירוט הארוחות והתמונות
+                if (!pastMealsGrouped[itemDate]) {
+                    pastMealsGrouped[itemDate] = {
+                        date: itemDate,
+                        calories: 0,
+                        proteins: 0,
+                        carbohydrates: 0,
+                        mealsCount: 0
+                    };
+                }
+                pastMealsGrouped[itemDate].calories += extractNumber(item.calories);
+                pastMealsGrouped[itemDate].proteins += extractNumber(item.proteins);
+                pastMealsGrouped[itemDate].carbohydrates += extractNumber(item.carbohydrates);
+                pastMealsGrouped[itemDate].mealsCount += 1;
             }
-            return item;
         });
 
-        if (hasChanges) {
-            localStorage.setItem(MEALS_STORAGE_KEY, JSON.stringify(updatedHistory));
-        }
-
-        return updatedHistory;
-    }
-
-    function syncDailySummaries(history) {
-        const groupedByDate = {};
-
-        history.forEach(item => {
-            const itemDate = item.dateOnly || (item.timestamp ? item.timestamp.split(' | ')[0] : '');
-            if (!itemDate) return;
-
-            if (!groupedByDate[itemDate]) {
-                groupedByDate[itemDate] = {
-                    date: itemDate,
-                    calories: 0,
-                    proteins: 0,
-                    carbohydrates: 0,
-                    mealsCount: 0
+        // שמירת סיכומי ימים קודמים בזיכרון הקבוע (אם טרם נשמרו)
+        Object.keys(pastMealsGrouped).forEach(pastDate => {
+            if (!savedSummaries[pastDate]) {
+                savedSummaries[pastDate] = {
+                    date: pastDate,
+                    calories: Math.round(pastMealsGrouped[pastDate].calories),
+                    proteins: Math.round(pastMealsGrouped[pastDate].proteins),
+                    carbohydrates: Math.round(pastMealsGrouped[pastDate].carbohydrates),
+                    mealsCount: pastMealsGrouped[pastDate].mealsCount
                 };
             }
-
-            groupedByDate[itemDate].calories += extractNumber(item.calories);
-            groupedByDate[itemDate].proteins += extractNumber(item.proteins);
-            groupedByDate[itemDate].carbohydrates += extractNumber(item.carbohydrates);
-            groupedByDate[itemDate].mealsCount += 1;
         });
 
-        Object.keys(groupedByDate).forEach(date => {
-            groupedByDate[date].calories = Math.round(groupedByDate[date].calories);
-            groupedByDate[date].proteins = Math.round(groupedByDate[date].proteins);
-            groupedByDate[date].carbohydrates = Math.round(groupedByDate[date].carbohydrates);
-        });
+        // חישוב סיכום היום הנוכחי מתוך ארוחות היום בלבד
+        if (todayMeals.length > 0) {
+            let cal = 0, pro = 0, carb = 0;
+            todayMeals.forEach(item => {
+                cal += extractNumber(item.calories);
+                pro += extractNumber(item.proteins);
+                carb += extractNumber(item.carbohydrates);
+            });
+            savedSummaries[today] = {
+                date: today,
+                calories: Math.round(cal),
+                proteins: Math.round(pro),
+                carbohydrates: Math.round(carb),
+                mealsCount: todayMeals.length
+            };
+        } else {
+            delete savedSummaries[today];
+        }
 
-        localStorage.setItem(DAILY_SUMMARIES_KEY, JSON.stringify(groupedByDate));
-        return groupedByDate;
+        // שמירת ארוחות היום בלבד (מוחק מהזיכרון תמונות ותיאורים של ימים קודמים)
+        if (todayMeals.length !== rawHistory.length) {
+            localStorage.setItem(MEALS_STORAGE_KEY, JSON.stringify(todayMeals));
+        }
+
+        localStorage.setItem(DAILY_SUMMARIES_KEY, JSON.stringify(savedSummaries));
+
+        return { todayMeals, dailySummaries: savedSummaries };
     }
 
     function updateTodayBox(dailySummaries) {
@@ -751,7 +770,6 @@
         document.getElementById('todayProteins').innerText = todayStats.proteins;
         document.getElementById('todayCarbs').innerText = todayStats.carbohydrates;
 
-        // עדכון פסי ההתקדמות
         const calPct = Math.min(100, Math.round((todayStats.calories / DAILY_TARGETS.calories) * 100));
         const proPct = Math.min(100, Math.round((todayStats.proteins / DAILY_TARGETS.proteins) * 100));
         const carbPct = Math.min(100, Math.round((todayStats.carbohydrates / DAILY_TARGETS.carbs) * 100));
@@ -796,8 +814,16 @@
         renderAll();
     }
 
+    function clearTodayMeals() {
+        if (confirm('למחוק את ארוחות היום?')) {
+            localStorage.removeItem(MEALS_STORAGE_KEY);
+            resetCurrentDishDisplay();
+            renderAll();
+        }
+    }
+
     function clearAllHistory() {
-        if (confirm('למחוק את כל היסטוריית הארוחות והסיכומים היומיים?')) {
+        if (confirm('למחוק את כל מעקב הימים השמור ואת ארוחות היום?')) {
             localStorage.removeItem(MEALS_STORAGE_KEY);
             localStorage.removeItem(DAILY_SUMMARIES_KEY);
             resetCurrentDishDisplay();
@@ -805,64 +831,70 @@
         }
     }
 
+    function parseHebrewDate(dateStr) {
+        const parts = dateStr.split('.');
+        if (parts.length !== 3) return 0;
+        return new Date(parts[2], parts[1] - 1, parts[0]).getTime();
+    }
+
     function renderAll() {
-        const rawHistory = JSON.parse(localStorage.getItem(MEALS_STORAGE_KEY) || '[]');
-        const history = cleanupMidnightImages(rawHistory);
-        const dailySummaries = syncDailySummaries(history);
+        const { todayMeals, dailySummaries } = syncAndCleanupAtMidnight();
         
         updateTodayBox(dailySummaries);
 
         const mealsListEl = document.getElementById('historyList');
         const daysListEl = document.getElementById('dailySummariesList');
-        const clearBtnDays = document.getElementById('clearHistoryBtnDays');
-        const clearBtnMeals = document.getElementById('clearHistoryBtnMeals');
+        const clearTodayBtn = document.getElementById('clearTodayMealsBtn');
+        const clearAllDaysBtn = document.getElementById('clearAllDaysBtn');
 
-        if (history.length === 0) {
-            daysListEl.innerHTML = '<div class="empty-state">עדיין לא נשמרו סיכומים יומיים</div>';
-            mealsListEl.innerHTML = '<div class="empty-state">יומן הארוחות ריק. לחץ על "צלם מנה" למטה כדי להתחיל!</div>';
-            clearBtnDays.style.display = 'none';
-            clearBtnMeals.style.display = 'none';
-            return;
+        // רינדור ארוחות היום בלבד
+        if (todayMeals.length === 0) {
+            mealsListEl.innerHTML = '<div class="empty-state">עדיין לא צולמו ארוחות היום. לחץ על "צלם מנה" למטה!</div>';
+            clearTodayBtn.style.display = 'none';
+        } else {
+            clearTodayBtn.style.display = 'inline-block';
+            mealsListEl.innerHTML = todayMeals.map(item => `
+                <div class="meal-card">
+                    ${item.thumbnail 
+                        ? `<img src="${item.thumbnail}" class="meal-thumb" alt="${item.dish_name}">` 
+                        : `<div class="meal-thumb-placeholder">🍽️</div>`
+                    }
+                    <div class="meal-info">
+                        <div class="meal-time">🕒 ${item.timestamp}</div>
+                        <div class="meal-title">${item.dish_name}</div>
+                        <div class="meal-badges">
+                            <span class="mini-badge cal">${item.calories}</span>
+                            <span class="mini-badge pro">${item.proteins}</span>
+                            <span class="mini-badge carb">${item.carbohydrates}</span>
+                        </div>
+                    </div>
+                    <button class="delete-btn" onclick="deleteMeal(${item.id})" title="מחק">✕</button>
+                </div>
+            `).join('');
         }
 
-        clearBtnDays.style.display = 'inline-block';
-        clearBtnMeals.style.display = 'inline-block';
+        // רינדור מעקב ימים מצטבר (מהחדש לישן)
+        const daysArray = Object.values(dailySummaries).sort((a, b) => parseHebrewDate(b.date) - parseHebrewDate(a.date));
 
-        // רינדור כרטיסיות מעקב לפי ימים
-        const daysArray = Object.values(dailySummaries);
-        daysListEl.innerHTML = daysArray.map(day => `
-            <div class="day-summary-card">
-                <div class="day-card-top">
-                    <span class="day-date-text">📅 ${day.date} ${day.date === getTodayDateString() ? '(היום)' : ''}</span>
-                    <span class="day-meals-pill">${day.mealsCount} ארוחות</span>
-                </div>
-                <div class="meal-badges">
-                    <span class="mini-badge cal">🔥 ${day.calories} קק"ל</span>
-                    <span class="mini-badge pro">🥩 ${day.proteins} ג' חלבון</span>
-                    <span class="mini-badge carb">🍞 ${day.carbohydrates} ג' פחמימה</span>
-                </div>
-            </div>
-        `).join('');
-
-        // רינדור יומן ארוחות (מציג תמונה רק לארוחות של היום; מאתמול ומטה מוצג אייקון 🍽️)
-        mealsListEl.innerHTML = history.map(item => `
-            <div class="meal-card">
-                ${item.thumbnail 
-                    ? `<img src="${item.thumbnail}" class="meal-thumb" alt="${item.dish_name}">` 
-                    : `<div class="meal-thumb-placeholder">🍽️</div>`
-                }
-                <div class="meal-info">
-                    <div class="meal-time">🕒 ${item.timestamp}</div>
-                    <div class="meal-title">${item.dish_name}</div>
+        if (daysArray.length === 0) {
+            daysListEl.innerHTML = '<div class="empty-state">עדיין לא נשמרו סיכומים יומיים</div>';
+            clearAllDaysBtn.style.display = 'none';
+        } else {
+            clearAllDaysBtn.style.display = 'inline-block';
+            daysListEl.innerHTML = daysArray.map(day => `
+                <div class="day-summary-card">
+                    <div class="day-card-top">
+                        <span class="day-date-text">📅 ${day.date} ${day.date === getTodayDateString() ? '(היום)' : ''}</span>
+                        <span class="day-meals-pill">${day.mealsCount} ארוחות</span>
+                    </div>
                     <div class="meal-badges">
-                        <span class="mini-badge cal">${item.calories}</span>
-                        <span class="mini-badge pro">${item.proteins}</span>
-                        <span class="mini-badge carb">${item.carbohydrates}</span>
+                        <span class="mini-badge cal">🔥 ${day.calories} קק"ל</span>
+                        <span class="mini-badge pro">🥩 ${day.proteins} ג' חלבון</span>
+                        <span class="mini-badge carb">🍞 ${day.carbohydrates} ג' פחמימה</span>
                     </div>
                 </div>
-                <button class="delete-btn" onclick="deleteMeal(${item.id})" title="מחק">✕</button>
-            </div>
-        `).join('');
+            `).join('');
+        }
     }
 
     function processImage(file) {
@@ -873,7 +905,6 @@
                 const img = new Image();
                 img.src = event.target.result;
                 img.onload = () => {
-                    // 1. תמונה לשליחה ל-API (עד 1024px)
                     const apiCanvas = document.createElement('canvas');
                     let width = img.width;
                     let height = img.height;
@@ -889,7 +920,6 @@
                     const previewDataUrl = apiCanvas.toDataURL('image/jpeg', 0.82);
                     const apiBase64 = previewDataUrl.split(',')[1];
 
-                    // 2. תמונה ממוזערת ליומן ב-localStorage (עד 160px)
                     const thumbCanvas = document.createElement('canvas');
                     let tWidth = img.width;
                     let tHeight = img.height;
